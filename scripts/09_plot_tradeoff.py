@@ -26,6 +26,16 @@ TEXT_POS = {0.95: (0.02, 0.84), 0.90: (0.095, 0.90)}   # 설명 글자 위치 (x
 OUT = "docs/img/tradeoff_test02.png"
 INK, INK2, GRID = "#222222", "#666666", "#e6e6e6"
 
+# --theme dark : 다크 모드용 그림 (*_dark.png). 기본은 라이트(연회색 배경)
+import sys
+DARK = "--theme" in sys.argv and sys.argv[sys.argv.index("--theme") + 1] == "dark"
+BG = "#161b22" if DARK else "#f6f8fa"
+if DARK:
+    INK, INK2, GRID = "#efefef", "#9c9c9c", "#30363d"
+    _DC = {"#257de0": "#338ced", "#f47230": "#e76624", "#00b894": "#00a888", "#f2a600": "#d28e05"}
+    SERIES = [(f, n, _DC[c]) for f, n, c in SERIES]
+    OUT = OUT.replace(".png", "_dark.png")
+
 
 def load(path):
     rows = list(csv.DictReader(open(path)))
@@ -75,12 +85,12 @@ for path, name, color in SERIES:
             t = float(np.quantile(pv[yv == 0], q))
             ox, oy = (p[y == 0] > t).mean(), (p[y == 1] > t).mean()
             print(f"  운영점 p_not > {t:.6f}: 오탐 제거 {oy:.1%}, 사람 손실 {ox:.1%}")
-            ax.plot(ox, oy, "o", ms=8, color=color, mec="white", mew=2, zorder=4)
+            ax.plot(ox, oy, "o", ms=8, color=color, mec=BG, mew=2, zorder=4)
             tx, ty = TEXT_POS[q]
             ax.annotate(f"p_not > {t:.3f}\n{oy:.1%} FP removed, {ox:.1%} people lost",
                         (ox, oy), xytext=(tx, ty), textcoords="data",
                         fontsize=8, color=INK, ha="left", va="bottom",
-                        bbox=dict(fc="white", ec="none", pad=1),
+                        bbox=dict(fc=BG, ec="none", pad=1),
                         arrowprops=dict(arrowstyle="-", color=INK2, lw=0.8))
 
 for loss in (0.05, 0.10):
@@ -104,5 +114,6 @@ for s in ("left", "bottom"):
 ax.tick_params(colors=INK2, labelsize=8)
 ax.legend(loc="lower right", fontsize=8, frameon=False, labelcolor=INK)
 fig.tight_layout()
-fig.savefig(OUT, facecolor="white")
+ax.set_facecolor(BG)
+fig.savefig(OUT, facecolor=BG)
 print(f"\n저장: {OUT}")

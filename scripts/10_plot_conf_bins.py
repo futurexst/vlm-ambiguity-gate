@@ -10,7 +10,17 @@ from matplotlib.ticker import PercentFormatter
 SEQS = [("02", "#257de0"), ("04", "#f47230"), ("09", "#00b894")]   # 색 순서 고정
 EDGES = [0.25, 0.30, 0.35, 0.40, 0.45, 0.50, 0.55, 0.60, 0.70, 0.80, 1.00]
 OUT = "docs/img/fp_ratio_by_conf.png"
-INK, INK2, GRID, BAND = "#222222", "#666666", "#e6e6e6", "#f3f3f3"
+INK, INK2, GRID, BAND = "#222222", "#666666", "#e6e6e6", "#e8ecf0"
+
+# --theme dark : 다크 모드용 그림 (*_dark.png). 기본은 라이트(연회색 배경)
+import sys
+DARK = "--theme" in sys.argv and sys.argv[sys.argv.index("--theme") + 1] == "dark"
+BG = "#161b22" if DARK else "#f6f8fa"
+_DC = {"#257de0": "#338ced", "#f47230": "#e76624", "#00b894": "#00a888", "#f2a600": "#d28e05"}
+if DARK:
+    INK, INK2, GRID, BAND = "#efefef", "#9c9c9c", "#30363d", "#21262d"
+    SEQS = [(q, _DC[c]) for q, c in SEQS]
+    OUT = OUT.replace(".png", "_dark.png")
 
 fig, ax = plt.subplots(figsize=(7.2, 4.0), dpi=200)
 nb, w = len(EDGES) - 1, 0.26
@@ -51,5 +61,6 @@ for s in ("left", "bottom"):
 ax.tick_params(colors=INK2, labelsize=8)
 ax.legend(loc="upper right", fontsize=8, frameon=False, labelcolor=INK)
 fig.tight_layout()
-fig.savefig(OUT, facecolor="white")
+ax.set_facecolor(BG)
+fig.savefig(OUT, facecolor=BG)
 print(f"\n저장: {OUT}")

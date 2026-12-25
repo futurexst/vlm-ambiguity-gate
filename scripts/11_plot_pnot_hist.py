@@ -12,6 +12,16 @@ VAL = "runs/eval/omnijev_val10_headft_i2p1.csv"
 OUT = "docs/img/pnot_hist_test02.png"
 C_PERSON, C_NOT = "#257de0", "#f47230"
 INK, INK2, GRID = "#222222", "#666666", "#e6e6e6"
+
+# --theme dark : 다크 모드용 그림 (*_dark.png). 기본은 라이트(연회색 배경)
+import sys
+DARK = "--theme" in sys.argv and sys.argv[sys.argv.index("--theme") + 1] == "dark"
+BG = "#161b22" if DARK else "#f6f8fa"
+_DC = {"#257de0": "#338ced", "#f47230": "#e76624", "#00b894": "#00a888", "#f2a600": "#d28e05"}
+if DARK:
+    INK, INK2, GRID = "#efefef", "#9c9c9c", "#30363d"
+    C_PERSON, C_NOT = _DC[C_PERSON], _DC[C_NOT]
+    OUT = OUT.replace(".png", "_dark.png")
 BINS = np.linspace(0, 1, 21)
 
 
@@ -52,5 +62,7 @@ axes[0].legend(loc="upper left", fontsize=7, frameon=False, labelcolor=INK)
 fig.suptitle("MOT17-02 test (400 crops): where each model puts p_not", fontsize=10,
              color=INK, x=0.01, ha="left")
 fig.tight_layout()
-fig.savefig(OUT, facecolor="white")
+for _a in axes:
+    _a.set_facecolor(BG)
+fig.savefig(OUT, facecolor=BG)
 print(f"저장: {OUT}")
