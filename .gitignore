@@ -231,3 +231,6 @@ runs/
 *.jpg
 *.png
 CLAUDE.local.md
+
+# README 이미지는 저장소에 포함
+!docs/img/*.png
