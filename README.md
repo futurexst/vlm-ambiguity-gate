@@ -12,7 +12,10 @@ MOT17-02에서 YOLO11n(입력 1280)만 썼을 때, 신뢰도 기준을 올리면
 
 오탐은 신뢰도 **0.25\~0.6 구간에 몰려 있습니다** (오탐 비율: 02번 24\~54%, 04번 31\~45%, 09번 42\~60%). 이 구간만 VLM에 물으면 낮은 기준의 재현율을 지키면서 정밀도를 올릴 수 있습니다.
 
-![YOLO 신뢰도 구간별 오탐 비율](docs/img/fp_ratio_by_conf.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/fp_ratio_by_conf_dark.png">
+  <img alt="YOLO 신뢰도 구간별 오탐 비율" src="docs/img/fp_ratio_by_conf.png">
+</picture>
 
 *0.05 간격 구간 기준, 오탐 / (정탐 + 오탐). 판정 제외(IGN) 박스는 뺐습니다. 회색 배경(0.25\~0.6)이 VLM에 다시 묻는 구간입니다.*
 
@@ -57,7 +60,10 @@ flowchart LR
 | 제로샷 (개선 문구 + 여백·확대) | 0.695 | 0.802 | 29.5% | 51.5% |
 | **+ 판정 헤드 미세조정 (최종)** | **0.760** | **0.870** | **62.0%** | **72.0%** |
 
-![MOT17-02 시험 영상: 오탐 제거율 vs 사람 손실](docs/img/tradeoff_test02.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/tradeoff_test02_dark.png">
+  <img alt="MOT17-02 시험 영상: 오탐 제거율 vs 사람 손실" src="docs/img/tradeoff_test02.png">
+</picture>
 
 *곡선의 한 점은 합격선 하나입니다. 왼쪽 위에 가까울수록 사람을 덜 지우면서 오탐을 더 많이 거릅니다. 파란 점 2개는 검증 영상에서 정한 운영 기준값(아래 표)입니다.*
 
@@ -82,7 +88,10 @@ flowchart LR
 | OpenAI, 문구 P1 | 0.711 | 0.603 | 14.5% | 0.502 |
 | OpenAI, 문구 verify2 (검증 1등) | 0.739 | 0.602 | 15.5% | 0.510 |
 
-![시험 영상 p_not 분포: OmniJev vs OpenAI](docs/img/pnot_hist_test02.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/pnot_hist_test02_dark.png">
+  <img alt="시험 영상 p_not 분포: OmniJev vs OpenAI" src="docs/img/pnot_hist_test02.png">
+</picture>
 
 *같은 시험 크롭 400장의 p_not 분포입니다. OmniJev는 오탐이 합격선(점선) 오른쪽에 몰려 걸러낼 수 있지만, OpenAI(P1)는 사람과 오탐이 모두 0.00 근처에 겹쳐 합격선으로 가를 수 없습니다.*
 
