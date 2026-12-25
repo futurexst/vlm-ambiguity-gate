@@ -24,7 +24,7 @@ MOT17-02에서 YOLO11n(입력 1280)만 썼을 때, 신뢰도 기준을 올리면
 ~~~
 
 ```mermaid
-flowchart TD
+flowchart LR
   F["프레임"] --> Y["YOLO11n"]
   Y -->|"conf ≥ 0.6"| K["유지"]
   Y -->|"0.25 ≤ conf < 0.6"| C["크롭<br/>여백 30% · 최소 높이 336px"]
