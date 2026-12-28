@@ -20,6 +20,7 @@
 결과
   runs/api_sweep/val_<세트>.csv, runs/api_sweep/val_summary.csv
   최종: runs/eval/omnijev_val10_openai_best.csv, runs/eval/omnijev_openai_best.csv (05_compare.py 형식)
+  --provider gemini 이면 같은 문구 6세트를 Gemini Decision 2로 채점하고 runs/api_sweep/gemini/, *_gemini_best.csv 에 따로 저장
 """
 import argparse
 import csv
@@ -95,7 +96,52 @@ SETS = {
 }
 
 
+PROVIDER = "openai"     # main에서 --provider로 바꿈
+
+
+def sweep_dir():
+    d = os.path.join(ROOT, "runs/api_sweep")
+    return d if PROVIDER == "openai" else os.path.join(d, PROVIDER)
+
+
+def to_gemini(qs):
+    """OpenAI 형식 질문을 문구 그대로 Gemini 형식으로 변환"""
+    out = {}
+    for q in qs:
+        g = {"type": {"predicate": "noul"}.get(q["type"], q["type"]), "instructions": q["instructions"]}
+        if q["type"] == "choice":
+            g["criteria"] = {c["value"]: c["description"] for c in q["choices"]}
+        elif q["type"] == "score":
+            g["criteria"] = [f"{v['label']}: {v['description']}" for v in q["levels"]]
+        out[q["name"]] = g
+    return out
+
+
+def from_gemini(answers):
+    """Gemini 답을 scores_of가 읽는 OpenAI 형식으로 변환"""
+    out = {}
+    for name, a in (answers or {}).items():
+        b = dict(a, name=name)
+        if a.get("type") == "choice":
+            b["probabilities"] = [{"value": k, "probability": v} for k, v in a["probabilities"].items()]
+        elif a.get("type") == "noul":
+            b["probability"] = a["noul"]
+        out[name] = b
+    return out
+
+
+def call_gemini(path, qs, key, model):
+    body = {"model": model,
+            "input": [{"type": "text", "text": CONTEXT},
+                      {"type": "image", "data": A.b64_file(path), "mime_type": "image/jpeg"}],
+            "questions": to_gemini(qs)}
+    js, lat, tok = A.gemini_post(body, key)
+    return from_gemini(js.get("answers")), lat, tok, js
+
+
 def call(path, qs, key, model):
+    if PROVIDER == "gemini":
+        return call_gemini(path, qs, key, model)
     body = {"model": model,
             "input": [{"role": "user", "content": [
                 {"type": "input_text", "text": CONTEXT},
@@ -141,7 +187,7 @@ def choice_of(ans, spec):
 
 def run_set(sname, split, items, key, model, workers, limit):
     spec = SETS[sname]
-    d = os.path.join(ROOT, "runs/api_sweep")
+    d = sweep_dir()
     os.makedirs(d, exist_ok=True)
     out = os.path.join(d, f"{split}_{sname}.csv")
     raw = os.path.join(d, f"{split}_{sname}_raw.jsonl")
@@ -196,7 +242,7 @@ def run_set(sname, split, items, key, model, workers, limit):
 
 
 def evaluate(split, sname):
-    p = os.path.join(ROOT, "runs/api_sweep", f"{split}_{sname}.csv")
+    p = os.path.join(sweep_dir(), f"{split}_{sname}.csv")
     if not os.path.exists(p):
         return []
     rows = list(csv.DictReader(open(p)))
@@ -226,7 +272,7 @@ def val_table(sets):
         print(f"{r['set']:<10}{r['scorer']:<9}{r['n']:>5}{r['missing']:>5}{r['auroc']:>8.3f}{r['ece']:>8.3f}"
               f"{r['rm5']:>9.1%}{r['rm10']:>10.1%}{r['uniq']:>7}{r['tokens']:>7.0f}")
     print("참고: OmniJev 최종 헤드의 검증 AUROC 0.861 (15번 로그)")
-    out = os.path.join(ROOT, "runs/api_sweep/val_summary.csv")
+    out = os.path.join(sweep_dir(), "val_summary.csv")
     if allr:
         w = csv.DictWriter(open(out, "w", newline=""), fieldnames=list(allr[0]))
         w.writeheader()
@@ -237,7 +283,7 @@ def val_table(sets):
 
 def to_eval_csv(split, sname, scn, dst):
     """05_compare.py / 07 report 형식(label, p_not, choice, lat_ms, in_tokens)으로 변환"""
-    rows = list(csv.DictReader(open(os.path.join(ROOT, "runs/api_sweep", f"{split}_{sname}.csv"))))
+    rows = list(csv.DictReader(open(os.path.join(sweep_dir(), f"{split}_{sname}.csv"))))
     nv = SETS[sname]["not_values"]
     w = csv.DictWriter(open(dst, "w", newline=""), fieldnames=["path", "label", "choice", "p_not", "lat_ms", "in_tokens"])
     w.writeheader()
@@ -251,21 +297,28 @@ def to_eval_csv(split, sname, scn, dst):
 
 
 def main():
+    global PROVIDER
     ap = argparse.ArgumentParser()
     ap.add_argument("--split", choices=["val"], default=None)
     ap.add_argument("--sets", nargs="+", default=list(SETS), choices=list(SETS))
     ap.add_argument("--final", action="store_true", help="검증 1등만 시험 영상에 1회")
     ap.add_argument("--force-test", action="store_true", help="시험 결과가 이미 있어도 다시 (권장하지 않음)")
-    ap.add_argument("--model", default="gpt-6-luna")
+    ap.add_argument("--provider", choices=["openai", "gemini"], default="openai")
+    ap.add_argument("--model", default=None, help="생략하면 openai=gpt-6-luna, gemini=gemini-decision-2")
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--limit", type=int, default=0)
     a = ap.parse_args()
+    PROVIDER = a.provider
+    a.model = a.model or {"openai": "gpt-6-luna", "gemini": "gemini-decision-2"}[PROVIDER]
+    if PROVIDER == "gemini":
+        a.workers = 1   # 분당 토큰 한도를 지키려고 한 번에 하나씩 호출
 
     os.chdir(ROOT)
     A.load_env(os.path.join(ROOT, ".env"))
-    key = os.environ.get("OPENAI_API_KEY", "")
+    env = A.PROVIDERS[PROVIDER]["env"]
+    key = os.environ.get(env, "")
     if not key:
-        sys.exit("[중단] .env 에 OPENAI_API_KEY 가 없습니다")
+        sys.exit(f"[중단] .env 에 {env} 가 없습니다")
     print(f"시작 {time.strftime('%Y-%m-%d %H:%M:%S')} | 모델 {a.model}", flush=True)
 
     if a.split == "val":
@@ -279,19 +332,27 @@ def main():
         allr = val_table(list(SETS))
         if not allr:
             sys.exit("[중단] 검증 결과가 없습니다. 먼저 --split val 실행")
+        n_val = len(A.crop_list("val"))
+        short = [f"{r['set']}/{r['scorer']}={r['n']}" for r in allr if r["n"] != n_val]
+        if short or {r["set"] for r in allr} != set(SETS):
+            sys.exit(f"[중단] 검증이 덜 끝난 후보가 있어 시험 채점을 하지 않습니다: {short or '빠진 세트 있음'}")
         best = allr[0]
         print(f"\n검증 1등: 세트 {best['set']}, 점수법 {best['scorer']} (검증 AUROC {best['auroc']:.3f}) → 시험 영상 1회 채점", flush=True)
-        dst_test = os.path.join(ROOT, "runs/eval/omnijev_openai_best.csv")
-        if os.path.exists(os.path.join(ROOT, "runs/api_sweep", f"test_{best['set']}.csv")) and not a.force_test:
+        dst_test = os.path.join(ROOT, f"runs/eval/omnijev_{PROVIDER}_best.csv")
+        if os.path.exists(os.path.join(sweep_dir(), f"test_{best['set']}.csv")) and not a.force_test:
             print("  시험 결과가 이미 있어 다시 호출하지 않습니다(시험은 1회 원칙). 저장된 결과로 표만 만듭니다.")
         else:
             run_set(best["set"], "test", A.crop_list("test"), key, a.model, a.workers, 0)
-        to_eval_csv("val", best["set"], best["scorer"], os.path.join(ROOT, "runs/eval/omnijev_val10_openai_best.csv"))
+        to_eval_csv("val", best["set"], best["scorer"], os.path.join(ROOT, f"runs/eval/omnijev_val10_{PROVIDER}_best.csv"))
         to_eval_csv("test", best["set"], best["scorer"], dst_test)
-        json.dump(best, open(os.path.join(ROOT, "runs/api_sweep/best.json"), "w"), ensure_ascii=False, indent=2)
+        json.dump(best, open(os.path.join(sweep_dir(), "best.json"), "w"), ensure_ascii=False, indent=2)
         A.PROVIDERS["openai_best"] = {"tag": "openai_best", "usd_per_1m": 0.10}
         A.PROVIDERS["openai"]["tag"] = "openai_luna"
-        A.report(["openai", "openai_best"])
+        names = ["openai", "openai_best"]
+        if PROVIDER == "gemini":
+            A.PROVIDERS["gemini_best"] = {"tag": "gemini_best", "usd_per_1m": 0.10}
+            names += ["gemini", "gemini_best"]
+        A.report(names)
     print(f"\n끝 {time.strftime('%Y-%m-%d %H:%M:%S')}", flush=True)
 
 

@@ -18,6 +18,7 @@
   python scripts/07_eval_api.py --providers openai    # 하나만
   python scripts/07_eval_api.py --limit 3             # 업체·영상마다 3장만 (동작 확인용)
   python scripts/07_eval_api.py --report-only         # 호출 없이 저장된 결과로 표만
+  python scripts/07_eval_api.py --providers gemini --preflight-only   # Gemini 검증 크롭 2장만 시험 호출
 
 API 키: 저장소 루트 .env (절대 커밋 금지)
   OPENAI_API_KEY=...
@@ -54,7 +55,11 @@ PROVIDERS = {
                "tag": "openai_luna", "usd_per_1m": 0.10},
     "jev": {"url": "https://api.typesafe.ai/v1/systemone", "env": "TYPESAFE_API_KEY",
             "tag": "jev114", "usd_per_1m": 0.042},
+    # 분당 한도는 무료 등급 기준 (요청 200회, 5만 토큰). 하루 한도는 10,000회
+    "gemini": {"url": "https://generativelanguage.googleapis.com/v1beta/decisions", "env": "GEMINI_API_KEY",
+               "tag": "gemini_d2", "usd_per_1m": 0.10, "rpm": 200, "tpm": 50_000},
 }
+DEFAULT_PROVIDERS = ["openai", "jev"]   # gemini는 --providers gemini 로 지정할 때만 호출
 OMNI = [("OmniJev 제로샷 (P1·I2)", "zeroshot_i2p1"), ("OmniJev 최종 (헤드 미세조정)", "headft_i2p1")]
 
 
@@ -170,7 +175,46 @@ def jev_call(path, q, key, model):
     return a["choice"], probs, p_real, tok, lat, js
 
 
-CALL = {"openai": openai_call, "jev": jev_call}
+_gemini_next = 0.0      # 다음 호출이 가능한 시각 (time.monotonic 기준)
+
+
+def gemini_post(body, key):
+    """분당 요청·토큰 한도를 넘지 않게 직전 호출의 실제 토큰 수로 간격을 둔다(동시 호출 금지).
+    429는 post_json이 기다렸다 재시도. 반환: (응답 JSON, 지연 ms, 입력 토큰)"""
+    global _gemini_next
+    cfg = PROVIDERS["gemini"]
+    time.sleep(max(0.0, _gemini_next - time.monotonic()))
+    tok, sent = None, None
+    try:
+        js, lat = post_json(cfg["url"], {"x-goog-api-key": key}, body)
+        sent = time.monotonic() - lat / 1000                      # 성공한 요청을 보낸 시각
+        tok = (js.get("usage") or {}).get("total_input_tokens")
+    finally:
+        gap = max(60 / cfg["rpm"], (tok or 1600) * 60 / cfg["tpm"]) * 1.08   # 여유 8%
+        _gemini_next = (sent if sent is not None else time.monotonic()) + gap   # 응답 대기 시간도 간격에 포함
+    return js, lat, tok
+
+
+def gemini_call(path, q, key, model):
+    w, r = q["what"], q["real"]
+    body = {
+        "model": model,
+        "input": [{"type": "text", "text": "Evaluate this image crop."},
+                  {"type": "image", "data": b64_file(path), "mime_type": "image/jpeg"}],
+        "questions": {
+            "what": {"type": "choice", "instructions": w["instructions"], "criteria": w["criteria"]},
+            "real": {"type": "noul", "instructions": r["instructions"]}},
+    }
+    js, lat, tok = gemini_post(body, key)
+    ans = js.get("answers") or {}
+    a = ans.get("what") or {}
+    if a.get("type") != "choice" or "probabilities" not in a:
+        raise RuntimeError(f"what 답 형식이 다름: {json.dumps(a)[:300]}")
+    probs = {k: float(v) for k, v in a["probabilities"].items()}
+    return a["choice"], probs, (ans.get("real") or {}).get("noul"), tok, lat, js
+
+
+CALL = {"openai": openai_call, "jev": jev_call, "gemini": gemini_call}
 FIELDS = ["path", "label", "source", "choice", "p_person", "p_occluded", "p_not", "p_real", "lat_ms", "in_tokens"]
 
 
@@ -334,10 +378,14 @@ def report(names):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--providers", nargs="+", default=list(PROVIDERS), choices=list(PROVIDERS))
+    ap.add_argument("--providers", nargs="+", default=DEFAULT_PROVIDERS, choices=list(PROVIDERS))
     ap.add_argument("--prompt", default="P1")
     ap.add_argument("--openai-model", default="gpt-6-luna")
     ap.add_argument("--jev-model", default="jev-1.14.0")
+    ap.add_argument("--gemini-model", default="gemini-decision-2")
+    ap.add_argument("--preflight-only", action="store_true", help="검증 크롭 2장만 호출하고 끝 (시험 영상·저장 파일은 건드리지 않음)")
+    ap.add_argument("--splits", nargs="+", default=["val", "test"], choices=["val", "test"],
+                    help="호출할 영상. 하나만 고르면 비교표·요약 파일은 만들지 않음")
     ap.add_argument("--limit", type=int, default=0, help="업체·영상마다 최대 장수 (0 = 전부)")
     ap.add_argument("--report-only", action="store_true")
     a = ap.parse_args()
@@ -345,7 +393,7 @@ def main():
     os.chdir(ROOT)
     load_env(os.path.join(ROOT, ".env"))
     q = PROMPTS[a.prompt]
-    model = {"openai": a.openai_model, "jev": a.jev_model}
+    model = {"openai": a.openai_model, "jev": a.jev_model, "gemini": a.gemini_model}
     print(f"시작 {time.strftime('%Y-%m-%d %H:%M:%S')} | 질문 {a.prompt} | 업체 {a.providers}", flush=True)
 
     if not a.report_only:
@@ -361,11 +409,14 @@ def main():
                 continue
             if not preflight(name, items["val"], q, key, model[name]):
                 continue
-            for split in ("val", "test"):
+            if a.preflight_only:
+                continue
+            for split in a.splits:
                 print(f"\n[{name}] {split} 호출 ({model[name]})", flush=True)
                 if not run_split(name, split, items[split], q, key, model[name], a.limit):
                     break
-    report(a.providers)
+    if not a.preflight_only and set(a.splits) == {"val", "test"}:
+        report(a.providers)
     print(f"끝 {time.strftime('%Y-%m-%d %H:%M:%S')}", flush=True)
 
 
