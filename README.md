@@ -161,12 +161,6 @@ flowchart LR
 - **해석 (Gemini)**: 질문을 바꿔 시험 AUROC가 0.905에서 0.922로 올랐고, OmniJev보다 0.053 높습니다(부트스트랩 95% 구간 0.017\~0.091).
   사람 손실 5%에서의 오탐 제거율은 OmniJev가 6.5%p 높지만 오차 범위 안이라(95% 구간 -9.9\~+20.0%p) 우열을 말할 수 없습니다.
   검증 영상 95% 분위수 합격선을 그대로 적용하면 Gemini(최적화 질문)는 오탐 67.0%를 지우고 사람 8.5%를 잃으며, OmniJev는 45.0%를 지우고 1.5%를 잃습니다.
-- **재현** (API 키는 `.env`에 두고 커밋하지 않음):
-  `python scripts/07_eval_api.py --providers openai`
-  `python scripts/08_sweep_api_prompts.py --split val` → `python scripts/08_sweep_api_prompts.py --final`
-  Gemini: `python scripts/07_eval_api.py --providers gemini`
-  `python scripts/08_sweep_api_prompts.py --provider gemini --split val` → `python scripts/08_sweep_api_prompts.py --provider gemini --final`
-  근거 로그: OpenAI `logs/23~27_*.txt`, Gemini `runs/api_sweep/gemini/sweep_log.txt`·`runs/eval/api_compare_summary.json` (로컬 실행 로그, 저장소 미포함)
 
 ## 미세조정 방법
 - 백본(Qwen3.5-0.8B)과 LoRA는 고정하고 **판정 헤드(4.21M 파라미터)만 학습**. OmniJev 저장소에 학습 코드가 없어 직접 작성 (`scripts/04_finetune_head.py`)
