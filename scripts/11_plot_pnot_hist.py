@@ -1,8 +1,10 @@
-"""README 그림: 시험 영상 '사람 아님' 점수(p_not) 분포 - 최종 비교 대상 3개 모델.
+"""README 그림: '사람 아님' 점수(p_not) 분포 - 최종 비교 대상 3개 모델.
 
-위 줄은 진짜 사람, 아래 줄은 오탐. 점선은 시험 영상의 사람 손실이 5%를 넘지 않게 맞춘 비교용 기준선
+위 줄은 진짜 사람, 아래 줄은 오탐. 점선은 그 이미지에서 사람을 약 5% 잃도록 맞춘 비교용 기준선
 (05_compare.py의 removal_at과 같은 계산: 사람 p_not의 95% 분위수보다 크면 지움).
-사용법: python scripts/11_plot_pnot_hist.py [--theme dark]
+사용법: python scripts/11_plot_pnot_hist.py [--data pp22|mot17] [--theme dark]
+  pp22  = 새 영상(PersonPath22) 605장, README에 쓰는 그림 (기본)
+  mot17 = MOT17 시험 영상 400장
 """
 import csv
 import sys
@@ -16,7 +18,10 @@ from matplotlib import font_manager
 MODELS = [("headft_i2p1", "OmniJev", "MOT17 헤드 튜닝"),
           ("gemini_best", "Gemini", "질문 최적화"),
           ("openai_best", "OpenAI", "질문 최적화")]
-OUT = "docs/img/pnot_hist_test02.png"
+DATA = sys.argv[sys.argv.index("--data") + 1] if "--data" in sys.argv else "pp22"
+if DATA not in ("pp22", "mot17"):
+    raise SystemExit("[중단] --data 는 pp22 또는 mot17")
+PRE, OUT, YMAX = {"pp22": ("pp22_", "docs/img/pnot_hist_pp22.png", 305), "mot17": ("", "docs/img/pnot_hist_test02.png", 200)}[DATA]
 DARK = "--theme" in sys.argv and sys.argv[sys.argv.index("--theme") + 1] == "dark"
 if DARK:
     BG, INK, INK2, GRID, C_PERSON, C_NOT = "#161b22", "#efefef", "#9c9c9c", "#30363d", "#338ced", "#e76624"
@@ -33,8 +38,18 @@ plt.rcParams["font.family"] = _font
 plt.rcParams["axes.unicode_minus"] = False
 
 
+def read(tag):
+    return {x["path"]: x for x in csv.DictReader(open(f"runs/eval/omnijev_{PRE}{tag}.csv"))}
+
+
+# 세 모델이 모두 채점한 이미지만 쓴다 (새 영상은 Google이 거부한 1장을 세 모델에서 똑같이 뺀다)
+ROWS = {tag: read(tag) for tag, _, _ in MODELS}
+PATHS = [p for p in ROWS[MODELS[0][0]] if all(p in d for d in ROWS.values())]
+print(f"이미지 {len(PATHS)}장")
+
+
 def load(tag):
-    r = list(csv.DictReader(open(f"runs/eval/omnijev_{tag}.csv")))
+    r = [ROWS[tag][p] for p in PATHS]
     return np.array([x["label"] == "not_person" for x in r]), np.array([float(x["p_not"]) for x in r])
 
 
@@ -58,7 +73,7 @@ for j, (tag, name, sub) in enumerate(MODELS):
         ax.set_title(f"{name} ({sub})\n{label}" if i == 0 else label, fontsize=10.5, color=INK, pad=6, linespacing=1.6)
         ax.set_facecolor(BG)
         ax.set_xlim(0, 1)
-        ax.set_ylim(0, 200)
+        ax.set_ylim(0, YMAX)
         ax.set_xticks([0, 0.5, 1])
         ax.set_xticklabels(["0", "0.5", "1"])
         ax.grid(axis="y", color=GRID, lw=0.8, zorder=0)

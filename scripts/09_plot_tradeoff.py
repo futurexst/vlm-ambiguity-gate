@@ -13,12 +13,19 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.ticker import PercentFormatter
 
+# 한글 글꼴: 설치된 것 중 앞에서부터 사용
+from matplotlib import font_manager
+_have = {f.name for f in font_manager.fontManager.ttflist}
+_font = next((n for n in ("NanumSquare", "NanumGothic", "Noto Sans CJK KR", "Noto Sans CJK JP", "Malgun Gothic") if n in _have), None)
+if _font is None:
+    raise SystemExit("[중단] 한글 글꼴이 없습니다. 예: sudo apt install fonts-nanum")
+plt.rcParams["font.family"] = _font
+plt.rcParams["axes.unicode_minus"] = False
+
 # (CSV, 범례 이름, 색) - 색은 이 순서로 고정
 SERIES = [
-    ("runs/eval/omnijev_headft_i2p1.csv",   "OmniJev + head fine-tune (final)", "#257de0"),
-    ("runs/eval/omnijev_zeroshot_i2p1.csv", "OmniJev zero-shot",                "#f47230"),
-    ("runs/eval/omnijev_openai_luna.csv",   "OpenAI Decisions API (P1)",        "#00b894"),
-    ("runs/eval/omnijev_openai_best.csv",   "OpenAI Decisions API (verify2)",   "#f2a600"),
+    ("runs/eval/omnijev_headft_i2p1.csv",   "헤드 튜닝 후 (최종)", "#257de0"),
+    ("runs/eval/omnijev_zeroshot_i2p1.csv", "헤드 튜닝 전", "#f47230"),
 ]
 VAL = "runs/eval/omnijev_val10_headft_i2p1.csv"   # 합격선은 검증 영상에서만 계산
 OPS_Q = [0.95, 0.90]         # 검증 영상 진짜 사람 p_not의 95% / 90% 분위수 (README 표와 같은 규칙)
@@ -77,7 +84,7 @@ for path, name, color in SERIES:
     x, v = curve(y, p)
     a = auroc(y, p)
     print(f"{name:<34} {len(y):>4} {a:>6.3f} {removal_at(x, v, 0.05):>7.1%} {removal_at(x, v, 0.10):>7.1%}")
-    ax.plot(x, v, color=color, lw=2, label=f"{name}  (AUROC {a:.3f})", zorder=3)
+    ax.plot(x, v, color=color, lw=2, label=f"{name}  구분력 {a:.3f}", zorder=3)
 
     if path.endswith("headft_i2p1.csv"):          # 최종 모델에만 운영점 표시
         yv, pv = load(VAL)
@@ -87,7 +94,7 @@ for path, name, color in SERIES:
             print(f"  운영점 p_not > {t:.6f}: 오탐 제거 {oy:.1%}, 사람 손실 {ox:.1%}")
             ax.plot(ox, oy, "o", ms=8, color=color, mec=BG, mew=2, zorder=4)
             tx, ty = TEXT_POS[q]
-            ax.annotate(f"p_not > {t:.3f}\n{oy:.1%} FP removed, {ox:.1%} people lost",
+            ax.annotate(f"오탐 {oy:.0%} 지움\n사람 {ox:.1%} 잃음",
                         (ox, oy), xytext=(tx, ty), textcoords="data",
                         fontsize=8, color=INK, ha="left", va="bottom",
                         bbox=dict(fc=BG, ec="none", pad=1),
@@ -95,16 +102,16 @@ for path, name, color in SERIES:
 
 for loss in (0.05, 0.10):
     ax.axvline(loss, color=INK2, lw=1, ls=(0, (3, 3)), zorder=1)
-    ax.text(loss, 1.01, f"{loss:.0%} loss", ha="center", va="bottom", fontsize=8, color=INK2,
+    ax.text(loss, 1.01, f"사람 {loss:.0%} 손실", ha="center", va="bottom", fontsize=8, color=INK2,
             transform=ax.get_xaxis_transform())
 
 ax.set_xlim(0, 0.30)
 ax.set_ylim(0, 1.0)
 ax.xaxis.set_major_formatter(PercentFormatter(1.0, decimals=0))
 ax.yaxis.set_major_formatter(PercentFormatter(1.0, decimals=0))
-ax.set_xlabel("Real people wrongly removed (person loss)", color=INK)
-ax.set_ylabel("False positives removed", color=INK)
-ax.set_title("MOT17-02 test (400 crops, conf 0.25-0.6): FP removal vs. person loss",
+ax.set_xlabel("잘못 지운 진짜 사람 (적을수록 좋음)", color=INK)
+ax.set_ylabel("지운 오탐 (많을수록 좋음)", color=INK)
+ax.set_title("OmniJev 헤드 튜닝 전과 후 (MOT17 시험 이미지 400장)",
              fontsize=10, color=INK, loc="left", pad=16)
 ax.grid(color=GRID, lw=0.8, zorder=0)
 for s in ("top", "right"):
