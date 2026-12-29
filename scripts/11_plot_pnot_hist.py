@@ -58,19 +58,26 @@ def pct(v):
 
 
 BINS = np.linspace(0, 1, 11)
-fig, axes = plt.subplots(2, 3, figsize=(8.4, 4.9), dpi=200, sharex=True, sharey=True)
+fig, axes = plt.subplots(2, 3, figsize=(8.4, 5.5), dpi=200, sharex=True, sharey=True)
 for j, (tag, name, sub) in enumerate(MODELS):
     y, p = load(tag)
     thr = float(np.quantile(p[~y], 0.95))
-    for i, (mask, color, word) in enumerate(((~y, C_PERSON, "잃음"), (y, C_NOT, "지움"))):
+    for i, (mask, color, who) in enumerate(((~y, C_PERSON, "사람"), (y, C_NOT, "오탐"))):
         ax = axes[i][j]
-        n, _ = np.histogram(p[mask], bins=BINS)
-        ax.bar(BINS[:-1] + 0.05, n, width=0.088, color=color, zorder=3)
-        ax.axvline(thr, color=INK, lw=1.2, ls=(0, (3, 2)), zorder=4)
-        cut = int((p[mask] > thr).sum())
-        print(f"{name:<8} {'사람' if i == 0 else '오탐'} 기준선 {thr:.4f} 초과 {cut}장 ({pct(cut / mask.sum())}) 칸별 {n.tolist()}")
-        label = f"{'사람' if i == 0 else '오탐'} {cut}장 {word} ({pct(cut / mask.sum())})"
-        ax.set_title(f"{name} ({sub})\n{label}" if i == 0 else label, fontsize=10.5, color=INK, pad=6, linespacing=1.6)
+        q = p[mask]
+        keep, _ = np.histogram(q[q <= thr], bins=BINS)
+        cut, _ = np.histogram(q[q > thr], bins=BINS)
+        x = BINS[:-1] + 0.05
+        ax.bar(x, keep, width=0.088, color=color, alpha=0.32, lw=0, zorder=3)              # 옅은 색 = 남김
+        ax.bar(x, cut, bottom=keep, width=0.088, color=color, lw=0, zorder=3)              # 원래 색 = 지움
+        ax.axvline(thr, color=INK2, lw=1, ls=(0, (3, 2)), zorder=2)
+        nk, nc = int(keep.sum()), int(cut.sum())
+        assert nk + nc == int(mask.sum())
+        print(f"{name:<8} {who} 기준선 {thr:.4f} 남김 {nk} 지움 {nc} ({pct(nc / mask.sum())}) 칸별 남김 {keep.tolist()} 지움 {cut.tolist()}")
+        if i == 0:
+            ax.text(0.5, 1.27, f"{name} ({sub})", transform=ax.transAxes, ha="center", va="bottom", fontsize=11, color=INK)
+        ax.text(0.5, 1.05, f"{who} {mask.sum()}장 중 {nc}장 지움 ({pct(nc / mask.sum())})", transform=ax.transAxes, ha="center",
+                va="bottom", fontsize=9.8, color=INK)
         ax.set_facecolor(BG)
         ax.set_xlim(0, 1)
         ax.set_ylim(0, YMAX)
@@ -81,9 +88,15 @@ for j, (tag, name, sub) in enumerate(MODELS):
             ax.spines[s].set_visible(False)
         ax.spines["bottom"].set_color(INK2)
         ax.tick_params(colors=INK2, labelsize=8, length=0)
-axes[0][0].set_ylabel("진짜 사람 (장)", color=INK, fontsize=9.5)
-axes[1][0].set_ylabel("오탐 (장)", color=INK, fontsize=9.5)
-fig.supxlabel("'사람 아님' 점수   (← 사람 같음 · 사람 아닌 것 같음 →)   점선: 기준선, 오른쪽은 지움", color=INK2, fontsize=9)
-fig.tight_layout(w_pad=1.6, h_pad=1.4)
-fig.savefig(OUT, facecolor=BG)
+        if i == 1:
+            ax.set_xlabel(f"기준선 {thr:.2f}보다 높으면 지움", color=INK2, fontsize=9, labelpad=5)
+axes[0][0].set_ylabel("진짜 사람 (장)\n적게 지울수록 좋음", color=INK, fontsize=9.5, linespacing=1.5)
+axes[1][0].set_ylabel("오탐 (장)\n많이 지울수록 좋음", color=INK, fontsize=9.5, linespacing=1.5)
+fig.tight_layout(w_pad=1.6, h_pad=2.2, rect=(0, 0.075, 1, 0.97))
+fig.text(0.5, 0.062, "가로: '사람 아님' 점수 (0 = 사람 같음, 1 = 사람 아닌 것 같음)      점선: 지우는 기준선", ha="center", color=INK2, fontsize=9)
+from matplotlib.patches import Patch
+fig.legend(handles=[Patch(fc=C_PERSON), Patch(fc=C_PERSON, alpha=0.32), Patch(fc=C_NOT), Patch(fc=C_NOT, alpha=0.32)],
+           labels=["지운 사람", "남은 사람", "지운 오탐", "못 지운 오탐"], loc="lower center", ncol=4, frameon=False, labelcolor=INK,
+           fontsize=9.5, handlelength=1.2, handletextpad=0.5, columnspacing=1.8, bbox_to_anchor=(0.5, 0.0))
+fig.savefig(OUT, facecolor=BG, bbox_inches="tight", pad_inches=0.15)
 print(f"저장: {OUT}")
